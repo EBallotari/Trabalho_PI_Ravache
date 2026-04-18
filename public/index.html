@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestão de Frota</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+    <div class="logo">
+        <div class="logo-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#0d0f12" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1" y="3" width="15" height="13" rx="2"/>
+                <path d="M16 8h4l3 5v4h-7V8z"/>
+                <circle cx="5.5" cy="18.5" r="2.5"/>
+                <circle cx="18.5" cy="18.5" r="2.5"/>
+            </svg>
+        </div>
+        Gestor<span>Frota</span>
+    </div>
+    <div class="header-meta">
+        <div class="status-dot"></div>
+        <span>ONLINE</span>
+        <span class="version">v1.0.0</span>
+    </div>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <div>
+            <div class="sidebar-title">Novo Veículo</div>
+        </div>
+
+        <div id="formVeiculo" class="field-group">
+            <div class="field">
+                <label>Placa</label>
+                <input id="placa" type="text" placeholder="ABC-1234" maxlength="8">
+            </div>
+            <div class="row-2">
+                <div class="field">
+                    <label>Marca</label>
+                    <input id="marca" type="text" placeholder="Ford">
+                </div>
+                <div class="field">
+                    <label>Modelo</label>
+                    <input id="modelo" type="text" placeholder="Ranger">
+                </div>
+            </div>
+            <div class="row-2">
+                <div class="field">
+                    <label>Ano</label>
+                    <input id="ano" type="number" placeholder="2022" min="1950" max="2026">
+                </div>
+                <div class="field">
+                    <label>KM Atual</label>
+                    <input id="quilometragem" type="number" placeholder="0" min="0">
+                </div>
+            </div>
+            <div class="field">
+                <label>Categoria</label>
+                <select id="categoria">
+                    <option value="Caminhonete 4x4">Caminhonete 4x4</option>
+                    <option value="Carro de Passeio">Carro de Passeio</option>
+                    <option value="Utilitário/Furgão">Utilitário/Furgão</option>
+                    <option value="Caminhão Leve">Caminhão Leve</option>
+                </select>
+            </div>
+            <button class="btn-submit" id="btnSalvar" onclick="cadastrarVeiculo()">Adicionar à Frota</button>
+        </div>
+
+        <div>
+            <div class="sidebar-title" style="margin-bottom: 14px;">Resumo da Frota</div>
+            <div class="stats-bar">
+                <div class="stat-item">
+                    <span class="stat-label">Disponíveis</span>
+                    <span class="stat-value green" id="statDisponivel">—</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Em Uso</span>
+                    <span class="stat-value blue" id="statUso">—</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Manutenção</span>
+                    <span class="stat-value red" id="statManutencao">—</span>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main class="main">
+        <div class="main-header">
+            <div class="main-title">
+                Frota <span id="totalLabel"></span>
+            </div>
+        </div>
+
+        <div class="filter-bar">
+            <button class="filter-btn active" onclick="filtrar('todos', this)">Todos</button>
+            <button class="filter-btn" onclick="filtrar('Disponível', this)">Disponível</button>
+            <button class="filter-btn" onclick="filtrar('Em Uso', this)">Em Uso</button>
+            <button class="filter-btn" onclick="filtrar('Em Manutenção', this)">Manutenção</button>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Placa</th>
+                        <th>Veículo</th>
+                        <th>Ano</th>
+                        <th>Categoria</th>
+                        <th>KM</th>
+                        <th>Status</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="tabelaVeiculos">
+                    <tr class="loading-row"><td colspan="7"><div class="spinner"></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+    <div class="modal">
+        <h3>Remover Veículo</h3>
+        <p>Essa ação é permanente e não pode ser desfeita. Deseja realmente remover este veículo da frota?</p>
+        <div class="modal-actions">
+            <button class="btn-cancel" onclick="fecharModal()">Cancelar</button>
+            <button class="btn-confirm-delete" id="btnConfirmDelete">Remover</button>
+        </div>
+    </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+    const API = 'http://localhost:3000/veiculos';
+    let todosVeiculos = [];
+    let filtroAtivo = 'todos';
+    let veiculoParaDeletar = null;
+
+    function showToast(msg, tipo = 'success') {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.className = `show ${tipo}`;
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => t.className = '', 3000);
+    }
+
+    function atualizarStats(veiculos) {
+        const d = veiculos.filter(v => v.status === 'Disponível').length;
+        const u = veiculos.filter(v => v.status === 'Em Uso').length;
+        const m = veiculos.filter(v => v.status === 'Em Manutenção').length;
+        document.getElementById('statDisponivel').textContent = d;
+        document.getElementById('statUso').textContent = u;
+        document.getElementById('statManutencao').textContent = m;
+        document.getElementById('totalLabel').textContent = `· ${veiculos.length} veículo${veiculos.length !== 1 ? 's' : ''}`;
+    }
+
+    function badgeClass(status) {
+        if (status === 'Disponível')   return 'badge-disponivel';
+        if (status === 'Em Uso')       return 'badge-uso';
+        if (status === 'Em Manutenção') return 'badge-manutencao';
+        return '';
+    }
+
+    function renderizar(veiculos) {
+        const tbody = document.getElementById('tabelaVeiculos');
+        if (!veiculos.length) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="7">
+                        <div class="empty-state">
+                            <div class="empty-icon">🚗</div>
+                            <p>Nenhum veículo encontrado.</p>
+                        </div>
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        tbody.innerHTML = veiculos.map(v => `
+            <tr>
+                <td class="td-placa">${v.placa}</td>
+                <td class="td-veiculo">${v.marca} ${v.modelo}</td>
+                <td class="td-meta">${v.ano}</td>
+                <td class="td-meta">${v.categoria}</td>
+                <td class="td-km">${Number(v.quilometragemAtual || 0).toLocaleString('pt-BR')} km</td>
+                <td><span class="badge ${badgeClass(v.status)}">${v.status}</span></td>
+                <td>
+                    <div class="actions">
+                        <button class="action-btn btn-uso"     onclick="mudarStatus('${v.id}', 'Em Uso')">Uso</button>
+                        <button class="action-btn btn-oficina" onclick="mudarStatus('${v.id}', 'Em Manutenção')">Oficina</button>
+                        <button class="action-btn btn-livre"   onclick="mudarStatus('${v.id}', 'Disponível')">Livre</button>
+                        <button class="action-btn btn-delete"  onclick="confirmarDelete('${v.id}', '${v.placa}')">✕</button>
+                    </div>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function filtrar(status, btn) {
+        filtroAtivo = status;
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const lista = status === 'todos' ? todosVeiculos : todosVeiculos.filter(v => v.status === status);
+        renderizar(lista);
+    }
+
+    async function carregarVeiculos() {
+        try {
+            const resp = await fetch(API);
+            todosVeiculos = await resp.json();
+            atualizarStats(todosVeiculos);
+            const lista = filtroAtivo === 'todos' ? todosVeiculos : todosVeiculos.filter(v => v.status === filtroAtivo);
+            renderizar(lista);
+        } catch {
+            showToast('Erro ao conectar com o servidor.', 'error');
+        }
+    }
+
+    async function cadastrarVeiculo() {
+        const btn = document.getElementById('btnSalvar');
+        const placa = document.getElementById('placa').value.trim().toUpperCase();
+        const marca  = document.getElementById('marca').value.trim();
+        const modelo = document.getElementById('modelo').value.trim();
+        const ano    = document.getElementById('ano').value.trim();
+        const km     = document.getElementById('quilometragem').value.trim();
+        const cat    = document.getElementById('categoria').value;
+
+        if (!placa || !marca || !modelo || !ano) {
+            showToast('Preencha todos os campos obrigatórios.', 'error');
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Salvando…';
+
+        try {
+            const resp = await fetch(API, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ placa, marca, modelo, ano, categoria: cat, quilometragemAtual: km || 0 })
+            });
+
+            const data = await resp.json();
+
+            if (!resp.ok) {
+                showToast(data.erro || 'Erro ao cadastrar.', 'error');
+                return;
+            }
+
+            showToast(`${placa} adicionado à frota!`, 'success');
+            ['placa','marca','modelo','ano','quilometragem'].forEach(id => document.getElementById(id).value = '');
+            await carregarVeiculos();
+        } catch {
+            showToast('Erro de conexão com o servidor.', 'error');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Adicionar à Frota';
+        }
+    }
+
+    async function mudarStatus(id, novoStatus) {
+        try {
+            const resp = await fetch(`${API}/${id}/status`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: novoStatus })
+            });
+            if (!resp.ok) { showToast('Erro ao atualizar status.', 'error'); return; }
+            await carregarVeiculos();
+        } catch {
+            showToast('Erro de conexão.', 'error');
+        }
+    }
+
+    function confirmarDelete(id, placa) {
+        veiculoParaDeletar = id;
+        document.getElementById('modalOverlay').classList.add('open');
+        document.getElementById('btnConfirmDelete').onclick = async () => {
+            await deletarVeiculo(id, placa);
+            fecharModal();
+        };
+    }
+
+    function fecharModal() {
+        document.getElementById('modalOverlay').classList.remove('open');
+        veiculoParaDeletar = null;
+    }
+
+    async function deletarVeiculo(id, placa) {
+        try {
+            const resp = await fetch(`${API}/${id}`, { method: 'DELETE' });
+            if (!resp.ok) { showToast('Erro ao remover veículo.', 'error'); return; }
+            showToast(`${placa} removido da frota.`, 'success');
+            await carregarVeiculos();
+        } catch {
+            showToast('Erro de conexão.', 'error');
+        }
+    }
+
+    document.getElementById('modalOverlay').addEventListener('click', e => {
+        if (e.target === e.currentTarget) fecharModal();
+    });
+
+    document.querySelectorAll('.field input, .field select').forEach(el => {
+        el.addEventListener('keydown', e => { if (e.key === 'Enter') cadastrarVeiculo(); });
+    });
+
+    carregarVeiculos();
+</script>
+</body>
+</html>
